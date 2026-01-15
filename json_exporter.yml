@@ -1,0 +1,31 @@
+modules:
+  default:
+    metrics:
+      - name: elasticsearch_transform_state
+        type: object
+        help: "State of the transform (1 for running)"
+        path: '{.transforms[*]}'
+        labels:
+          id: '{.id}'
+          state: '{.state}'
+        values:
+          # This maps the existence of the object to 1. 
+          # You will filter by state="failed" in Grafana/Prometheus.
+          active: 1
+
+      - name: elasticsearch_transform_docs_processed
+        type: object
+        help: "Total documents processed by the transform"
+        path: '{.transforms[*]}'
+        labels:
+          id: '{.id}'
+        values:
+          count: '{.stats.documents_processed}'
+
+    headers:
+      Content-Type: application/json
+
+    # TARGET THE ELASTICSEARCH API DIRECTLY HERE
+    http_client_config:
+      tls_config:
+        insecure_skip_verify: true

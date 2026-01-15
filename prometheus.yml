@@ -1,0 +1,20 @@
+scrape_configs:
+  - job_name: 'logstash'
+    static_configs:
+      # Use the service name and internal container port
+      - targets: ['logstash-exporter:9304']
+
+  - job_name: 'logstash-grok'
+    static_configs:
+      - targets: ['grok-exporter:9144']
+  - job_name: 'elasticsearch'
+    static_configs:
+      - targets: ['elasticsearch-exporter:9114']
+  - job_name: 'elasticsearch-transforms'
+    metrics_path: /probe
+    params:
+      module: [default]
+      # PROMETHEUS tells the exporter which URL to scrape
+      target: [http://elasticsearch:9200/_transform/_stats]
+    static_configs:
+      - targets: ['json-exporter:7979']

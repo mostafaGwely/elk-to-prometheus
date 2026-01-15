@@ -1,0 +1,24 @@
+global:
+    config_version: 2
+input:
+    type: file
+    path: /var/log/logstash/logstash-plain.log
+    readall: false
+    fail_on_missing_logfile: false
+
+grok:
+    additional_patterns:
+        # Fixed syntax: changed (?P<name>) to (?<name>)
+        - 'APACHE_RAW ^(?<clientip>[^ ]+) (?<ident>[^ ]+) (?<auth>[^ ]+) \[(?<timestamp>[^\]]+)\] "(?<verb>[A-Z]+) (?<request>[^ ]+) HTTP/(?<httpversion>[0-9\.]+)" (?<response>[0-9]+) (?<bytes>[0-9-]+)'
+        # - 'APACHE_RAW ^(?<clientip>[^ ]+) .* (?<response>[0-9]{3}) [0-9-]+'
+metrics:
+    - type: counter
+      name: apache_http_requests_total
+      help: Total number of HTTP requests parsed from logs
+      match: '%{APACHE_RAW}'
+      labels:
+          method: '{{.verb}}'
+          status: '{{.response}}'
+
+server:
+    port: 9144

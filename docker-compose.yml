@@ -1,0 +1,106 @@
+services:
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.12.0
+    user: root
+    volumes:
+      - ./pipeline.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+      - ls-logs:/var/log/logstash/  # Share this folder
+    environment:
+      - xpack.monitoring.enabled=false
+      - LOG_DESTINATION=file        # FORCE Logstash to write to a file
+      - LOG_PATH=/var/log/logstash/logstash-plain.log
+    ports:
+      - "9600:9600"
+
+  grok-exporter:
+    image: palobo/grok_exporter:latest
+    user: root
+    volumes:
+      - ./grok-config.yml:/etc/grok_exporter/config.yml:ro
+      - ls-logs:/var/log/logstash/:ro
+    # Note: This image expects the config at /etc/grok_exporter/config.yml
+    # command: ["-config", "/etc/grok_exporter/config.yml"]
+    entrypoint: ["/grok/grok_exporter", "-config", "/etc/grok_exporter/config.yml"]
+    ports:
+      - "9144:9144"
+    depends_on:
+      - logstash
+
+  logstash-exporter:
+    image: ghcr.io/sap/prometheus-logstash-exporter:latest
+    restart: always
+    command:
+      - --logstash.host=logstash
+      - --logstash.port=9600
+    ports:
+      - "9198:9304" # Note: SAP version defaults to port 9304
+    depends_on:
+      - logstash
+
+  flog-sender:
+    image: alpine:latest
+    depends_on:
+      - logstash
+    restart: always  # Add this so it keeps running
+    command: >
+      sh -c "apk add --no-cache curl && 
+             curl -L https://github.com/mingrammer/flog/releases/download/v0.4.3/flog_0.4.3_linux_amd64.tar.gz | tar -xz && 
+             mv flog /usr/local/bin/ && 
+             sleep 15 && 
+             flog -f apache_common -l -d 10s | nc logstash 5000"
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -vq '\"status\":\"red\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.12.0
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - XPACK_SECURITY_ENABLED=false
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+  elasticsearch-exporter:
+    image: quay.io/prometheuscommunity/elasticsearch-exporter:latest
+    restart: always
+    command:
+      - '--es.uri=http://elasticsearch:9200'
+      - '--es.all'           # Collect stats from all nodes
+      - '--es.indices'       # Collect stats for all indices (needed for your dead-letter query)
+      # - '--es.transforms'  # <--- ADD THIS LINE
+    ports:
+      - "9114:9114"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+  json-exporter:
+    image: quay.io/prometheuscommunity/json-exporter:latest
+    volumes:
+      - ./json_exporter.yml:/config.yml:ro
+    ports:
+      - "7979:7979"
+    command:
+      - "--config.file=/config.yml"
+    depends_on:
+      - elasticsearch
+
+volumes:
+  ls-logs: # Named volume for sharing logs between containers
